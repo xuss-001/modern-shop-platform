@@ -359,8 +359,7 @@ export class UserService {
     await this.repository.transaction(async (trx) => {
       await Promise.all([
         this.repository.updatePassword(user._id, password, trx),
-
-        // await EmailService.passwordReset.sendPasswordReset(user.email, resetToken);
+        this.sessionService.revokeAllSessionsByAdmin(user._id.toString(), trx),
         this.repository.createAuditLog(
           user._id.toString(),
           SecurityAuditAction.FORCE_PASSWORD_RESET,
@@ -419,10 +418,10 @@ export class UserService {
     }
     await this.repository.transaction(async (trx) => {
       await Promise.all([
-        // 5. Update password and invalidate token
         this.repository.updatePassword(user_id, newPassword, trx),
         this.repository.invalidateResetToken(user_id, trx),
         this.repository.clearRateLimit(user_id, "passwordReset"),
+        this.sessionService.revokeAllSessionsByAdmin(user_id, trx),
 
         this.repository.createAuditLog(
           user_id,
@@ -491,6 +490,8 @@ export class UserService {
       throw new AppError(AuthTranslate[lang].errors.isPreviousPassword, 400);
     }
     await this.repository.updatePassword(user._id, dto.newPassword);
+    await this.sessionService.revokeAllSessions(user_id);
+    await this.tokensService.clearRefreshTokenCookies();
   }
 
   // Email Verification
