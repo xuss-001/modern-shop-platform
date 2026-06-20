@@ -109,9 +109,23 @@ export class UserService {
     dto: UpdateUserByAdminDTO
   ): Promise<UserAuthType> {
     return await this.repository.transaction(async (trx) => {
+      const existingUser = await this.repository.findById(id, trx);
+      if (!existingUser) {
+        throw new AppError(AuthTranslate[lang].errors.userNotFound, 404);
+      }
+
       const user = await this.repository.updateUserByAdmin(id, dto, trx);
       if (!user) {
         throw new AppError(AuthTranslate[lang].errors.userNotFound, 404);
+      }
+
+      const statusChanged =
+        dto.status !== undefined && existingUser.status !== user.status;
+      const roleChanged =
+        dto.role !== undefined && existingUser.role !== user.role;
+
+      if (statusChanged || roleChanged) {
+        await this.sessionService.revokeAllSessionsByAdmin(id, trx);
       }
 
       return this.filterForRole(user);
@@ -766,7 +780,10 @@ export class UserService {
   }
 
   async updateUserRole(user_id: string, role: UserRole): Promise<void> {
-    await this.repository.updateUserRole(user_id, role);
+    await this.repository.transaction(async (trx) => {
+      await this.repository.updateUserRole(user_id, role, trx);
+      await this.sessionService.revokeAllSessionsByAdmin(user_id, trx);
+    });
   }
 
   async suspendUser(user_id: string): Promise<void> {
@@ -825,6 +842,7 @@ export class UserService {
     await this.repository.transaction(async (trx) => {
       await Promise.all([
         this.repository.lockUserAccount(user_id, trx),
+        this.sessionService.revokeAllSessionsByAdmin(user_id, trx),
         this.repository.createAuditLog(
           user_id,
           SecurityAuditAction.ACCOUNT_LOCKED,
