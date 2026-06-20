@@ -6,26 +6,24 @@ import { connectDB } from "./server/db/db";
 
 const knex = connectDB();
 
-// Define the async function to handle expired reservations
 async function checkExpiredReservations() {
+  const taskName = "checkExpiredReservations";
   logger.log({
     level: "info",
-    message: `[CRON] Checking expired reservations at ${new Date().toISOString()}`,
+    message: `[CRON] ${taskName} started at ${new Date().toISOString()}`,
   });
 
   try {
-    await knex.transaction(async (trx) => {
-      // Find expired reservations
+    const affectedCount = await knex.transaction(async (trx) => {
       const expiredReservations = await trx("reservations")
         .select("product_id", "quantity")
         .where("status", "pending")
         .andWhere("expires_at", "<", trx.fn.now());
 
       if (expiredReservations.length === 0) {
-        return;
+        return 0;
       }
 
-      // Restore stock for each expired reservation
       for (const { product_id, quantity } of expiredReservations) {
         await trx("products")
           .where("_id", product_id)
@@ -35,30 +33,36 @@ async function checkExpiredReservations() {
           });
       }
 
-      // Cancel expired reservations
       await trx("reservations")
         .where("status", "pending")
         .andWhere("expires_at", "<", trx.fn.now())
         .update({ status: "cancelled" });
 
-      logger.log({
-        level: "info",
-        message: `[CRON] Restored and cancelled ${expiredReservations.length} reservations`,
-      });
+      return expiredReservations.length;
+    });
+
+    logger.log({
+      level: "info",
+      message: `[CRON] ${taskName} completed: ${affectedCount} reservations cancelled`,
     });
   } catch (error) {
-    logger.error("[CRON ERROR] Failed to restore reservations:", error);
+    logger.log({
+      level: "error",
+      message: `[CRON] ${taskName} failed`,
+      error,
+    });
   }
 }
+
 async function checkDiscountExpiration() {
+  const taskName = "checkDiscountExpiration";
   logger.log({
     level: "info",
-    message: `[CRON] Checking expired discounts at ${new Date().toISOString()}`,
+    message: `[CRON] ${taskName} started at ${new Date().toISOString()}`,
   });
 
   try {
-    await knex.transaction(async (trx) => {
-      // Find expired discounts
+    const affectedCount = await knex.transaction(async (trx) => {
       const expiredDiscounts = await trx<IProductDB>("products").where(
         "discount_expire",
         "<=",
@@ -66,28 +70,34 @@ async function checkDiscountExpiration() {
       );
 
       if (expiredDiscounts.length === 0) {
-        return;
+        return 0;
       }
 
-      // Update status of expired discounts
       await trx<IProductDB>("products")
         .where("discount_expire", "<=", trx.fn.now())
-
         .update({ discount: 0, discount_expire: null });
 
-      logger.log({
-        level: "info",
-        message: `[CRON] Updated ${expiredDiscounts.length} discounts to expired`,
-      });
+      return expiredDiscounts.length;
+    });
+
+    logger.log({
+      level: "info",
+      message: `[CRON] ${taskName} completed: ${affectedCount} discounts expired`,
     });
   } catch (error) {
-    logger.error("[CRON ERROR] Failed to update discounts:", error);
+    logger.log({
+      level: "error",
+      message: `[CRON] ${taskName} failed`,
+      error,
+    });
   }
 }
+
 async function checkStaleStripeSessions() {
+  const taskName = "checkStaleStripeSessions";
   logger.log({
     level: "info",
-    message: `[CRON] Checking stale Stripe sessions at ${new Date().toISOString()}`,
+    message: `[CRON] ${taskName} started at ${new Date().toISOString()}`,
   });
 
   try {
@@ -97,9 +107,14 @@ async function checkStaleStripeSessions() {
       .andWhere("expires_at", "<", knex.fn.now());
 
     if (staleSessions.length === 0) {
+      logger.log({
+        level: "info",
+        message: `[CRON] ${taskName} completed: 0 stale sessions`,
+      });
       return;
     }
 
+    let cleanedCount = 0;
     for (const session of staleSessions) {
       try {
         if (session.status === "pending") {
@@ -128,28 +143,34 @@ async function checkStaleStripeSessions() {
               .where("session_id", session.session_id)
               .update({ status: "expired" });
           });
-
-          logger.log({
-            level: "info",
-            message: `[CRON] Cleaned up stale Stripe session ${session.session_id} for user ${session.user_id}`,
-          });
         } else {
           await knex("stripe_sessions")
             .where("session_id", session.session_id)
             .update({ status: "expired" });
         }
+        cleanedCount++;
       } catch (sessionError) {
-        logger.error(
-          `[CRON ERROR] Failed to clean session ${session.session_id}:`,
-          sessionError
-        );
+        logger.log({
+          level: "error",
+          message: `[CRON] ${taskName} failed for session ${session.session_id}`,
+          error: sessionError,
+        });
       }
     }
+
+    logger.log({
+      level: "info",
+      message: `[CRON] ${taskName} completed: ${cleanedCount}/${staleSessions.length} sessions cleaned`,
+    });
   } catch (error) {
-    logger.error("[CRON ERROR] Failed to check stale Stripe sessions:", error);
+    logger.log({
+      level: "error",
+      message: `[CRON] ${taskName} failed`,
+      error,
+    });
   }
 }
-// Schedule the cron job
+
 cron.schedule("*/5 * * * *", () => {
   (async () => {
     await Promise.all([
@@ -158,6 +179,10 @@ cron.schedule("*/5 * * * *", () => {
       checkStaleStripeSessions(),
     ]);
   })().catch((error) => {
-    logger.error("[CRON ERROR] Unhandled error in cron job:", error);
+    logger.log({
+      level: "error",
+      message: "[CRON] Unhandled error in cron job",
+      error,
+    });
   });
 });
