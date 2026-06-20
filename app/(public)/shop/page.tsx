@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import { api_gql } from "@/app/lib/utilities/api.graphql";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import { lang } from "@/app/lib/utilities/lang";
 import ErrorHandler from "@/components/Error/errorHandler";
 import Shop from "@/components/shop/shop";
@@ -85,7 +85,7 @@ const queryParams = async (searchParams: SearchParams) => {
   }>(
     GET__FULL_PRODUCTS,
     { filter },
-    Object.fromEntries((await headers()).entries())
+    await getServerAuthHeaders()
   );
 
   return {

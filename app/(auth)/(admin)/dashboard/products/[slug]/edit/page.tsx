@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type { ProductType } from "@/app/lib/types/products.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import EditProduct from "@/components/(admin)/dashboard/products/EditProductForm";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { productsTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/productTranslate";
@@ -63,7 +63,7 @@ type Props = {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = await props.params;
   const { slug } = params;
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
 
   try {
     const {
@@ -94,7 +94,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 const page = async (props: Props) => {
   const params = await props.params;
   const { slug } = params;
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
 
   try {
     const {

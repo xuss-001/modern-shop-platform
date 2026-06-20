@@ -1,8 +1,7 @@
-// lib/utilities/api.ts
 import axios, { type AxiosRequestConfig, AxiosError } from "axios";
 
 import AppError from "./appError";
-import { tokenManager } from "./TokenManager.graphql";
+import tokenManager from "./TokenManager";
 
 interface GraphQLError {
   message: string;
@@ -31,7 +30,19 @@ const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
-// دالة مركزية لإجراء طلبات GraphQL
+function resolveAuthHeader(
+  headers?: Record<string, string>
+): string | undefined {
+  if (headers?.Authorization) {
+    return headers.Authorization;
+  }
+  const token = tokenManager.getAccessToken();
+  if (token) {
+    return `Bearer ${token}`;
+  }
+  return undefined;
+}
+
 export async function api_gql<T>(
   query: string,
   variables?: any,
@@ -40,9 +51,7 @@ export async function api_gql<T>(
   const config: AxiosRequestConfig = {
     headers: {
       ...headers,
-      Authorization: tokenManager.getAccessToken()
-        ? `Bearer ${tokenManager.getAccessToken()}`
-        : undefined,
+      Authorization: resolveAuthHeader(headers),
     },
   };
 
@@ -53,7 +62,6 @@ export async function api_gql<T>(
       config
     );
 
-    // التحقق من أخطاء GraphQL
     if (response.data.errors && response.data.errors.length > 0) {
       const error = response.data.errors[0];
       if (
@@ -70,6 +78,9 @@ export async function api_gql<T>(
     if (error instanceof AxiosError && error.response?.status === 401) {
       return handleTokenRefresh<T>(query, variables, headers);
     }
+    if (error instanceof AppError) {
+      throw error;
+    }
     const axiosError = error as AxiosError;
     const errorData = axiosError.response?.data as ErrorResponse;
     throw new AppError(
@@ -79,19 +90,20 @@ export async function api_gql<T>(
   }
 }
 
-// دالة لإدارة الـ token refresh
 async function handleTokenRefresh<T>(
   query: string,
   variables?: any,
   headers?: Record<string, string>
 ): Promise<T> {
   if (tokenManager.isRefreshing()) {
-    // انتظر حتى ينتهي الـ refresh
     return new Promise((resolve, reject) => {
       tokenManager.addRefreshSubscriber({
         resolve: (newToken: string) => {
-          api.defaults.headers.common.Authorization = `Bearer ${newToken}`;
-          api_gql<T>(query, variables, headers).then(resolve).catch(reject);
+          const updatedHeaders = { ...headers };
+          if (!updatedHeaders.Authorization) {
+            updatedHeaders.Authorization = `Bearer ${newToken}`;
+          }
+          api_gql<T>(query, variables, updatedHeaders).then(resolve).catch(reject);
         },
         reject: (error: AppError) => reject(error),
       });
@@ -108,12 +120,13 @@ async function handleTokenRefresh<T>(
       }
     `;
 
-    // Create config with proper headers including cookies
+    const refreshHeaders: Record<string, string> = {};
+    if (headers?.cookie) {
+      refreshHeaders.cookie = headers.cookie;
+    }
+
     const refreshConfig: AxiosRequestConfig = {
-      headers: {
-        ...headers,
-        // Ensure cookies are forwarded for refresh token
-      },
+      headers: refreshHeaders,
       withCredentials: true,
     };
 
@@ -129,10 +142,13 @@ async function handleTokenRefresh<T>(
 
     const newToken = response.data.data.refreshAccessToken.access_token;
     tokenManager.setAccessToken(newToken);
-    api.defaults.headers.common.Authorization = `Bearer ${newToken}`;
 
-    // إعادة تنفيذ الطلب الأصلي
-    return api_gql<T>(query, variables, headers);
+    const retryHeaders = { ...headers };
+    if (!retryHeaders.Authorization) {
+      retryHeaders.Authorization = `Bearer ${newToken}`;
+    }
+
+    return api_gql<T>(query, variables, retryHeaders);
   } catch (_error) {
     tokenManager.clearAccessToken();
     tokenManager.setLogOut(true);

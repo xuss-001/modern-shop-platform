@@ -1,14 +1,13 @@
-// apollo.client.ts
 import "client-only";
 import { ApolloClient, InMemoryCache, createHttpLink } from "@apollo/client";
 import { setContext } from "@apollo/client/link/context";
 import { onError } from "@apollo/client/link/error";
 import { Observable } from "@apollo/client/utilities";
+import { signOut } from "next-auth/react";
 import axios from "axios";
 
 import tokenManager from "./TokenManager";
 
-// GraphQL mutation for refreshing access token
 const GET_ACCESS_TOKEN = `
   mutation {
     refreshAccessToken {
@@ -17,7 +16,6 @@ const GET_ACCESS_TOKEN = `
   }
 `;
 
-// Type definitions for API responses
 interface RefreshTokenResponse {
   data: {
     refreshAccessToken: {
@@ -27,7 +25,6 @@ interface RefreshTokenResponse {
   errors?: Array<{ message: string }>;
 }
 
-// Create a custom Apollo Link to handle token refresh
 const createAuthRefreshLink = () => {
   let isRefreshing = false;
   let refreshSubscribers: ((token: string) => void)[] = [];
@@ -62,7 +59,6 @@ const createAuthRefreshLink = () => {
           networkError.statusCode === 401)) &&
       !operation.getContext().retry
     ) {
-      // Mark operation to avoid infinite retry loops
       operation.setContext({ retry: true });
 
       if (!isRefreshing) {
@@ -70,21 +66,25 @@ const createAuthRefreshLink = () => {
         return new Observable((observer) => {
           refreshToken()
             .then((newToken) => {
-              // Update token in token manager
               tokenManager.setAccessToken(newToken);
 
-              // Retry all queued requests with new token
               refreshSubscribers.forEach((callback) => callback(newToken));
               refreshSubscribers = [];
 
-              // Retry the failed request
+              const oldHeaders = operation.getContext().headers;
+              operation.setContext({
+                headers: {
+                  ...oldHeaders,
+                  authorization: `Bearer ${newToken}`,
+                },
+              });
               forward(operation).subscribe(observer);
             })
             .catch((error) => {
-              // Handle refresh failure
               tokenManager.clearAccessToken();
               tokenManager.setLogOut(true);
-              window.location.href = "/auth";
+              refreshSubscribers = [];
+              void signOut({ callbackUrl: "/auth" });
               observer.error(error);
             })
             .finally(() => {
@@ -93,10 +93,8 @@ const createAuthRefreshLink = () => {
         });
       }
 
-      // Queue request while token is being refreshed
       return new Observable((observer) => {
         refreshSubscribers.push((newToken) => {
-          // Update the operation context with new token
           const oldHeaders = operation.getContext().headers;
           operation.setContext({
             headers: {
@@ -112,7 +110,6 @@ const createAuthRefreshLink = () => {
   });
 };
 
-// Create Apollo Client with token refresh logic
 const apolloClient = new ApolloClient({
   link: createAuthRefreshLink().concat(
     setContext((_, { headers }) => {

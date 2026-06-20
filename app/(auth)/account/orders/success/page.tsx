@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 
 import type { OrderType } from "@/app/lib/types/orders.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
@@ -52,7 +52,7 @@ query {
 
 `;
 const page = async () => {
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getLatestOrder } = await api_gql<{
       getLatestOrder: OrderType;

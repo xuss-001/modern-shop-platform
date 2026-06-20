@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 
 import type { OrderType } from "@/app/lib/types/orders.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
@@ -74,7 +74,7 @@ const GET_MY_ORDERS = /* GraphQL */ `
 `;
 const page = async (props: Props) => {
   const searchParams = await props.searchParams;
-  const headersObj = Object.fromEntries((await headers()).entries()); //convert headers to javascript object
+  const headersObj = await getServerAuthHeaders();
   try {
     const { page = "1" } = searchParams || {};
     const { getOrdersByUserId } = await api_gql<{

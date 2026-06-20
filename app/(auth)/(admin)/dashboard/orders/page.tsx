@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import type { FC } from "react";
 
 import type { OrderType } from "@/app/lib/types/orders.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import AdminOrdersDashboard from "@/components/(admin)/dashboard/orders/orderMangement";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { ordersTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/ordersTranslate";
@@ -135,7 +135,7 @@ type PageProps = {
 };
 const page: FC<PageProps> = async (props) => {
   const searchParams = await props.searchParams;
-  const headersObject = Object.fromEntries((await headers()).entries());
+  const headersObject = await getServerAuthHeaders();
   const defaultSearchParams = {
     email: searchParams.email || undefined,
     status: searchParams.status || undefined,

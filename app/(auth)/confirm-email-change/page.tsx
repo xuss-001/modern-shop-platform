@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import ConfirmEmailChange from "@/components/customers/emailUpdatedStatus";
 import { confirmEmailChangeTranslate } from "@/public/locales/client/(public)/confirmEmailChangeTranslate";
 

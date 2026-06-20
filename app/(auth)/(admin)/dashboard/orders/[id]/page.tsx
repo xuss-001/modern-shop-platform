@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type { OrderType } from "@/app/lib/types/orders.db.types";
 // import AppError from "@/components/util/appError";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import AdminOrderDetails from "@/components/(admin)/dashboard/orders/OrderDetails";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { ordersTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/ordersTranslate";
@@ -72,7 +72,7 @@ const GET_ORDER = /* GraphQL */ `
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = await props.params;
   const { id } = params;
-  const headersObj = Object.fromEntries((await headers()).entries()); // Convert ReadonlyHeaders to plain object
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getOrderById } = await api_gql<{
       getOrderById: OrderType;
@@ -99,7 +99,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 const page = async (props: Props) => {
   const params = await props.params;
   const { id } = params;
-  const headersObj = Object.fromEntries((await headers()).entries()); // Convert ReadonlyHeaders to plain object
+  const headersObj = await getServerAuthHeaders();
 
   try {
     const { getOrderById: data } = await api_gql<{ getOrderById: OrderType }>(

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type { ClientAuditLogDetails } from "@/app/lib/types/audit.db.types";
 import type { UserAuthType } from "@/app/lib/types/users.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import EditUser from "@/components/(admin)/dashboard/users/editUser";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { usersTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/usersTranslate";
@@ -23,7 +23,7 @@ const GET_METADATA_QUERY = /* GraphQL */ `
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = await props.params;
   const { id } = params;
-  const headersObj = Object.fromEntries((await headers()).entries()); // Convert ReadonlyHeaders to plain object
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getUserById } = await api_gql<{
       getUserById: Pick<UserAuthType, "name" | "email">;
@@ -88,7 +88,7 @@ const GET_USER_QUERY = /* GraphQL */ `
 const page = async (props: Props) => {
   const params = await props.params;
   const { id } = params;
-  const headersObj = Object.fromEntries((await headers()).entries()); // Convert ReadonlyHeaders to plain object
+  const headersObj = await getServerAuthHeaders();
 
   try {
     const { findUserWithAuditLogById } = await api_gql<{

@@ -1,5 +1,5 @@
 //  app > (auth) > account > reviews > page.tsx
-import { headers } from "next/headers";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 
 import type { ReviewsType } from "@/app/lib/types/reviews.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
@@ -37,7 +37,7 @@ const GET_REVIEWS = `
   }
 `;
 const page = async () => {
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getMyReviews } = await api_gql<{
       getMyReviews: {

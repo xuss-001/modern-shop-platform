@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import { lang } from "@/app/lib/utilities/lang";
 import ErrorHandler from "@/components/Error/errorHandler";
@@ -9,6 +8,7 @@ import { rootStaticPagesTranslate } from "../public/locales/client/(public)/root
 
 import type { ProductType } from "./lib/types/products.types";
 import { api_gql } from "./lib/utilities/api.graphql";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 
 // import ComponentLoading from "@/components/spinner/componentLoading";//no need this we use next loading
 export const metadata: Metadata = {
@@ -84,8 +84,7 @@ interface TopOfferProducts {
 }
 export default async function Home() {
   try {
-    const headersStore = await headers();
-    const headersObj = Object.fromEntries(headersStore.entries());
+    const headersObj = await getServerAuthHeaders();
     const { getTopOffersAndNewProducts } = await api_gql<{
       getTopOffersAndNewProducts: TopOfferProducts;
     }>(GET_TOP_OFFERS_AND_NEW_PRODUCTS, undefined, headersObj);

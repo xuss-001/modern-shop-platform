@@ -1,10 +1,10 @@
 // import AppError from "@/components/util/appError";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type { DashboardDataApi } from "@/app/lib/types/dashboard.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import Dashboard from "@/components/(admin)/dashboard/dashboard";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { dashboardTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/dashboardTranslate";
@@ -362,7 +362,7 @@ const GET_DASHBOARD = /* GraphQL */ `
   }
 `;
 const page = async () => {
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getDashboardData } = await api_gql<{
       getDashboardData: DashboardDataApi;

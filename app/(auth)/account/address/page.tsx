@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type { AddressType } from "@/app/lib/types/address.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import AddressBook from "@/components/customers/address/addressBook";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { addressTranslate } from "@/public/locales/client/(auth)/account/addressTranslate";
@@ -35,7 +35,7 @@ const GET_ADDRESSES_QUERY = `
   }
 `;
 const page = async () => {
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getMyAddress } = await api_gql<{
       getMyAddress: {

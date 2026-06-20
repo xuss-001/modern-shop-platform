@@ -1,7 +1,6 @@
-import { headers } from "next/headers";
-
 import type { ProductType } from "@/app/lib/types/products.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import ErrorHandler from "@/components/Error/errorHandler";
 import ModelProductDetail from "@/components/ui/ModelProductDetail";
 import OverlayWrapper from "@/components/ui/OverlayWrapper";
@@ -43,7 +42,7 @@ const page = async (props: Props) => {
       getProductBySlug: {
         product: ProductType;
       };
-    }>(GET_PRODUCT, { slug }, Object.fromEntries((await headers()).entries()));
+    }>(GET_PRODUCT, { slug }, await getServerAuthHeaders());
 
     return (
       <OverlayWrapper>

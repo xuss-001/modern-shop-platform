@@ -1,6 +1,5 @@
 // pages/admin/products.js
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type {
   AdminProductType,
@@ -8,6 +7,7 @@ import type {
 } from "@/app/lib/types/products.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import AdminProducts from "@/components/(admin)/dashboard/products/adminProduct";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { productsTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/productTranslate";
@@ -96,7 +96,7 @@ const page = async (props: Props) => {
   //   min: searchParams.min || undefined,
   //   max: searchParams.max || undefined,
   // };
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
 
   // Create a clean filter object with default values and undefined for unset values
   const filter: ProductsSearchParams = {

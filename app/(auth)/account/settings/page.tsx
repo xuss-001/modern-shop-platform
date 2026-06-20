@@ -50,7 +50,7 @@ const GET_SESSION_INFO = `
   }
 `;
 const page = async () => {
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
   try {
     const { getActiveSessions } = await api_gql<{
       getActiveSessions: {

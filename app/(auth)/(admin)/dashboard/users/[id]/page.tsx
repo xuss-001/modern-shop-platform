@@ -1,7 +1,5 @@
-import { headers } from "next/headers";
-
-// import type { UserAuthType } from "@/app/lib/types/users.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import ErrorHandler from "@/components/Error/errorHandler";
 import UserAdminPage from "@components/(admin)/dashboard/users/userMangement";
 
@@ -123,7 +121,7 @@ const GET_USER_QUERY = /* GraphQL */ `
 const page = async (props: { params: Promise<params> }) => {
   const params = await props.params;
   const { id } = params;
-  const headersObject = Object.fromEntries((await headers()).entries());
+  const headersObject = await getServerAuthHeaders();
 
   try {
     const { getUserById } = await api_gql<{

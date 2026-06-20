@@ -1,6 +1,5 @@
-import { headers } from "next/headers";
-
 import { api_gql } from "@/app/lib/utilities/api.graphql";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import ErrorHandler from "@/components/Error/errorHandler";
 import ProductVersionHistory from "@/components/products/ProductVersionHistory";
 
@@ -42,7 +41,7 @@ const GET_PRODUCT_HISTORY = `
 `;
 
 const queryParams = async (slug: string, searchParams: SearchParams) => {
-  const headersObj = Object.fromEntries((await headers()).entries());
+  const headersObj = await getServerAuthHeaders();
 
   // Create a clean filter object with default values and undefined for unset values
   const productHistoryFilter: Record<string, any> = {

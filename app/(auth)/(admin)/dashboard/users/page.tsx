@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 
 import type { UserAuthType } from "@/app/lib/types/users.db.types";
 import { api_gql } from "@/app/lib/utilities/api.graphql";
 import { lang } from "@/app/lib/utilities/lang";
+import { getServerAuthHeaders } from "@/app/lib/utilities/server-auth";
 import AdminUsers from "@/components/(admin)/dashboard/users/users";
 import ErrorHandler from "@/components/Error/errorHandler";
 import { usersTranslate } from "@/public/locales/client/(auth)/(admin)/dashboard/usersTranslate";
@@ -63,7 +63,7 @@ const GET_ALL_USERS_QUERY = /* GraphQL */ `
 
 const page = async (props: PageProps) => {
   const searchParams = await props.searchParams;
-  const headersObject = Object.fromEntries((await headers()).entries());
+  const headersObject = await getServerAuthHeaders();
   const defaultSearchParams = {
     search: searchParams.search || undefined,
     status: searchParams.status || undefined,
