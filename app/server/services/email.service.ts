@@ -879,6 +879,80 @@ export class EmailService {
     });
   }
 
+  async sendRefundSyncFailureAlert(
+    admins: Array<{ email: string }>,
+    data: {
+      refundId: string;
+      invoiceId: string;
+      orderId: string;
+      errorMessage: string;
+      timestamp: Date;
+    }
+  ): Promise<void> {
+    if (admins.length === 0) {
+      logger.warn("No admins found for refund sync failure notification");
+      return;
+    }
+
+    const adminEmails = admins.map((admin) => admin.email).join(", ");
+
+    const content = `
+      <h2 style="color: #e53e3e; margin-top: 0;">
+        🚨 Refund-Order Sync Failure
+      </h2>
+      <p style="color: #4a5568; font-size: 16px;">
+        A refund was approved but the order status update failed. The refund and order data are now inconsistent and require manual intervention.
+      </p>
+
+      <div style="background: #fff5f5; border-left: 4px solid #e53e3e; padding: 20px; margin: 25px 0; border-radius: 6px;">
+        <h3 style="color: #c53030; margin-top: 0;">Sync Failure Details</h3>
+        <table style="width: 100%; border-collapse: collapse;">
+          <tr>
+            <td style="padding: 8px 0; color: #4a5568; font-weight: 500;">Refund ID</td>
+            <td style="padding: 8px 0; color: #2d3748; font-family: monospace;">${data.refundId}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 0; color: #4a5568; font-weight: 500; border-top: 1px solid #fed7d7;">Invoice ID</td>
+            <td style="padding: 8px 0; color: #2d3748; font-family: monospace; border-top: 1px solid #fed7d7;">${data.invoiceId}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 0; color: #4a5568; font-weight: 500; border-top: 1px solid #fed7d7;">Order ID</td>
+            <td style="padding: 8px 0; color: #2d3748; font-family: monospace; border-top: 1px solid #fed7d7;">${data.orderId}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 0; color: #4a5568; font-weight: 500; border-top: 1px solid #fed7d7;">Timestamp</td>
+            <td style="padding: 8px 0; color: #2d3748; border-top: 1px solid #fed7d7;">${data.timestamp.toLocaleString()}</td>
+          </tr>
+        </table>
+      </div>
+
+      <div style="background: #f7fafc; padding: 15px; border-radius: 8px; margin: 15px 0;">
+        <h4 style="color: #2d3748; margin-top: 0;">Error Message</h4>
+        <code style="background: #edf2f7; padding: 12px; display: block; border-radius: 4px; color: #c53030; font-size: 13px; word-break: break-all;">
+          ${data.errorMessage}
+        </code>
+      </div>
+
+      <div style="text-align: center; margin: 30px 0;">
+        ${this.createButton(`${this.appUrl}/admin/refunds`, "View Refunds")}
+      </div>
+
+      <div style="margin-top: 20px; color: #718096; font-size: 14px;">
+        <p><strong>Note:</strong> A scheduled task will automatically retry this sync. If the issue persists after multiple retries, manual intervention may be required.</p>
+        <ul>
+          <li><a href="${this.appUrl}/admin/orders?search=${data.invoiceId}">View Order</a></li>
+          <li><a href="${this.appUrl}/admin/refunds">Refund Management</a></li>
+        </ul>
+      </div>
+    `;
+
+    await this.sendEmail(adminEmails, {
+      subject: `🚨 Refund-Order Sync Failure - Invoice #${data.invoiceId} - ${this.appName}`,
+      html: this.baseTemplate(content),
+      priority: "high",
+    });
+  }
+
   private getStatusChangeEmailIcon(newStatus: OrderStatus): string {
     const iconMap: Record<OrderStatus, string> = {
       [OrderStatus.Pending]: "⏳",

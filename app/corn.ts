@@ -3,11 +3,10 @@ import cron from "node-cron";
 import logger from "./lib/logger/logs";
 import type { IProductDB } from "./lib/types/products.db.types";
 import { connectDB } from "./server/db/db";
+import { RefundService } from "./server/services/refund.service";
 
-// Initialize database connection once
 const knex = connectDB();
 
-// Define the async function to handle expired reservations
 async function checkExpiredReservations() {
   logger.log({
     level: "info",
@@ -16,7 +15,6 @@ async function checkExpiredReservations() {
 
   try {
     await knex.transaction(async (trx) => {
-      // Find expired reservations
       const expiredReservations = await trx("reservations")
         .select("product_id", "quantity")
         .where("status", "pending")
@@ -26,7 +24,6 @@ async function checkExpiredReservations() {
         return;
       }
 
-      // Restore stock for each expired reservation
       for (const { product_id, quantity } of expiredReservations) {
         await trx("products")
           .where("_id", product_id)
@@ -36,7 +33,6 @@ async function checkExpiredReservations() {
           });
       }
 
-      // Cancel expired reservations
       await trx("reservations")
         .where("status", "pending")
         .andWhere("expires_at", "<", trx.fn.now())
@@ -51,6 +47,7 @@ async function checkExpiredReservations() {
     logger.error("[CRON ERROR] Failed to restore reservations:", error);
   }
 }
+
 async function checkDiscountExpiration() {
   logger.log({
     level: "info",
@@ -59,7 +56,6 @@ async function checkDiscountExpiration() {
 
   try {
     await knex.transaction(async (trx) => {
-      // Find expired discounts
       const expiredDiscounts = await trx<IProductDB>("products").where(
         "discount_expire",
         "<=",
@@ -70,7 +66,6 @@ async function checkDiscountExpiration() {
         return;
       }
 
-      // Update status of expired discounts
       await trx<IProductDB>("products")
         .where("discount_expire", "<=", trx.fn.now())
 
@@ -85,11 +80,40 @@ async function checkDiscountExpiration() {
     logger.error("[CRON ERROR] Failed to update discounts:", error);
   }
 }
-// Schedule the cron job
+
+async function retryFailedRefundSyncs() {
+  logger.log({
+    level: "info",
+    message: `[CRON] Checking failed refund-order syncs at ${new Date().toISOString()}`,
+  });
+
+  try {
+    const refundService = new RefundService();
+    const successCount = await refundService.retryFailedSyncs();
+
+    if (successCount > 0) {
+      logger.log({
+        level: "info",
+        message: `[CRON] Successfully retried ${successCount} refund-order syncs`,
+      });
+    }
+  } catch (error) {
+    logger.error("[CRON ERROR] Failed to retry refund-order syncs:", error);
+  }
+}
+
 cron.schedule("*/5 * * * *", () => {
   (async () => {
     await Promise.all([checkExpiredReservations(), checkDiscountExpiration()]);
   })().catch((error) => {
     logger.error("[CRON ERROR] Unhandled error in cron job:", error);
+  });
+});
+
+cron.schedule("*/10 * * * *", () => {
+  (async () => {
+    await retryFailedRefundSyncs();
+  })().catch((error) => {
+    logger.error("[CRON ERROR] Unhandled error in refund sync cron job:", error);
   });
 });

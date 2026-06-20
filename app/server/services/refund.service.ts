@@ -7,6 +7,7 @@ import {
   type OrderType,
 } from "@/app/lib/types/orders.db.types";
 import type { IRefundDB } from "@/app/lib/types/refund.db.types";
+import { UserRole, UserStatus } from "@/app/lib/types/users.db.types";
 import AppError from "@/app/lib/utilities/appError";
 import { generateUUID } from "@/app/lib/utilities/id";
 import { lang } from "@/app/lib/utilities/lang";
@@ -17,6 +18,8 @@ import { OrderRepository } from "../repositories/order.repository";
 import { RefundRepository } from "../repositories/refund.repository";
 
 import { OrderService } from "./order.service";
+
+import { emailService } from "./index";
 
 export class RefundService {
   private readonly orderRepository: OrderRepository;
@@ -124,6 +127,10 @@ export class RefundService {
         amount: refundData.amount,
         issue: refundData.issue || "",
         status: "pending",
+        order_sync_status: "synced",
+        sync_retry_count: 0,
+        sync_failed_at: null,
+        sync_error_message: null,
         created_at: new Date(),
         updated_at: new Date(),
       };
@@ -215,43 +222,7 @@ export class RefundService {
         status === "approved" &&
         existingRefund.status !== "approved"
       ) {
-        const order = (await this.orderRepository.findByInvoiceId(
-          existingRefund.invoice_id
-        )) as IOrderDB | OrderType | null;
-
-        if (order) {
-          const allRefunds = await this.repository.findByInvoiceId(
-            existingRefund.invoice_id
-          );
-          const approvedRefunds = allRefunds.filter(
-            (r) => r.status === "approved"
-          );
-          const totalApprovedAmount = approvedRefunds.reduce(
-            (sum, r) => sum + r.amount,
-            0
-          );
-
-          let targetStatus: OrderStatus | null = null;
-          if (totalApprovedAmount >= order.total) {
-            targetStatus = OrderStatus.Refunded;
-          } else if (totalApprovedAmount > 0) {
-            targetStatus = OrderStatus.PartiallyRefunded;
-          }
-
-          if (targetStatus && order.status !== targetStatus) {
-            try {
-              await this.orderService.updateOrderStatus(
-                order._id,
-                targetStatus
-              );
-            } catch (orderError) {
-              logger.error(
-                `Failed to update order status after refund approval for order ${order._id}:`,
-                orderError
-              );
-            }
-          }
-        }
+        await this.syncOrderStatusAfterApproval(refundId, existingRefund.invoice_id);
       }
 
       logger.info(
@@ -265,6 +236,139 @@ export class RefundService {
       logger.error("Error updating refund status:", error);
       throw new AppError("Failed to update refund status", 500);
     }
+  }
+
+  private async syncOrderStatusAfterApproval(
+    refundId: string,
+    invoiceId: string
+  ): Promise<void> {
+    const order = (await this.orderRepository.findByInvoiceId(
+      invoiceId
+    )) as IOrderDB | OrderType | null;
+
+    if (!order) {
+      await this.markSyncFailed(
+        refundId,
+        `Order not found for invoice ${invoiceId}`
+      );
+      return;
+    }
+
+    const allRefunds = await this.repository.findByInvoiceId(invoiceId);
+    const approvedRefunds = allRefunds.filter((r) => r.status === "approved");
+    const totalApprovedAmount = approvedRefunds.reduce(
+      (sum, r) => sum + r.amount,
+      0
+    );
+
+    let targetStatus: OrderStatus | null = null;
+    if (totalApprovedAmount >= order.total) {
+      targetStatus = OrderStatus.Refunded;
+    } else if (totalApprovedAmount > 0) {
+      targetStatus = OrderStatus.PartiallyRefunded;
+    }
+
+    if (!targetStatus || order.status === targetStatus) {
+      await this.repository.updateSyncStatus(refundId, "synced");
+      return;
+    }
+
+    try {
+      await this.repository.updateSyncStatus(refundId, "pending");
+      await this.orderService.updateOrderStatus(order._id, targetStatus);
+      await this.repository.updateSyncStatus(refundId, "synced");
+    } catch (orderError) {
+      const errorMessage =
+        orderError instanceof Error
+          ? orderError.message
+          : String(orderError);
+
+      await this.markSyncFailed(refundId, errorMessage);
+      await this.notifyAdminsSyncFailure(refundId, invoiceId, order._id, errorMessage);
+    }
+  }
+
+  private async markSyncFailed(
+    refundId: string,
+    errorMessage: string
+  ): Promise<void> {
+    try {
+      await this.repository.updateSyncStatus(refundId, "failed", errorMessage);
+      logger.error(
+        `Refund ${refundId}: order status sync failed - ${errorMessage}`
+      );
+    } catch (updateError) {
+      logger.error(
+        `Refund ${refundId}: failed to mark sync status as failed`,
+        updateError
+      );
+    }
+  }
+
+  private async notifyAdminsSyncFailure(
+    refundId: string,
+    invoiceId: string,
+    orderId: string,
+    errorMessage: string
+  ): Promise<void> {
+    try {
+      const admins = await connectDB()("users")
+        .where("role", UserRole.ADMIN)
+        .where("status", UserStatus.ACTIVE)
+        .select("email");
+
+      if (admins.length === 0) {
+        logger.warn("No active admins found for refund sync failure notification");
+        return;
+      }
+
+      await emailService.sendRefundSyncFailureAlert(admins, {
+        refundId,
+        invoiceId,
+        orderId,
+        errorMessage,
+        timestamp: new Date(),
+      });
+    } catch (notifyError) {
+      logger.error(
+        `Failed to send admin notification for refund sync failure:`,
+        notifyError
+      );
+    }
+  }
+
+  async retryFailedSyncs(maxRetries: number = 5): Promise<number> {
+    const failedRefunds = await this.repository.findFailedSyncRefunds(maxRetries);
+
+    if (failedRefunds.length === 0) {
+      return 0;
+    }
+
+    logger.info(
+      `[CRON] Retrying ${failedRefunds.length} failed refund-order syncs`
+    );
+
+    let successCount = 0;
+    for (const refund of failedRefunds) {
+      try {
+        await this.syncOrderStatusAfterApproval(refund._id, refund.invoice_id);
+        const updated = await this.repository.findById(refund._id);
+        if (updated?.order_sync_status === "synced") {
+          successCount++;
+        }
+      } catch (error) {
+        logger.error(
+          `[CRON] Retry failed for refund ${refund._id}:`,
+          error
+        );
+      }
+    }
+
+    logger.info(
+      `[CRON] Refund sync retry: ${successCount}/${failedRefunds.length} succeeded`
+    );
+
+    return successCount;
   }
 
   async deleteRefund(refundId: string): Promise<void> {

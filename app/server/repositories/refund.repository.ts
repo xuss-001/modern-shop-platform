@@ -1,6 +1,6 @@
 import type { Knex } from "knex";
 
-import type { IRefundDB } from "@/app/lib/types/refund.db.types";
+import type { IRefundDB, RefundOrderSyncStatus } from "@/app/lib/types/refund.db.types";
 
 export class RefundRepository {
   constructor(
@@ -162,5 +162,44 @@ export class RefundRepository {
       .where("_id", refundId)
       .del();
     return deleted > 0;
+  }
+
+  async updateSyncStatus(
+    refundId: string,
+    syncStatus: RefundOrderSyncStatus,
+    errorMessage?: string
+  ): Promise<IRefundDB | null> {
+    const updateData: Partial<IRefundDB> = {
+      order_sync_status: syncStatus,
+      updated_at: new Date(),
+    };
+
+    if (syncStatus === "failed") {
+      updateData.sync_failed_at = new Date();
+      updateData.sync_error_message = errorMessage || null;
+      updateData.sync_retry_count = this.knex.raw(
+        "sync_retry_count + 1"
+      ) as unknown as number;
+    }
+
+    if (syncStatus === "synced") {
+      updateData.sync_error_message = null;
+      updateData.sync_failed_at = null;
+    }
+
+    const [updated] = (await this.knex(this.tableName)
+      .where("_id", refundId)
+      .update(updateData)
+      .returning("*")) as IRefundDB[];
+
+    return updated || null;
+  }
+
+  async findFailedSyncRefunds(maxRetries: number = 5): Promise<IRefundDB[]> {
+    return (await this.knex(this.tableName)
+      .where("order_sync_status", "failed")
+      .where("sync_retry_count", "<", maxRetries)
+      .where("status", "approved")
+      .orderBy("sync_failed_at", "asc")) as IRefundDB[];
   }
 }
