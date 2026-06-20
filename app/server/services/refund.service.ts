@@ -1,17 +1,32 @@
 import logger from "@/app/lib/logger/logs";
+import {
+  getOrderStatusDisplayName,
+  type IOrderDB,
+  isOrderRefundable,
+  OrderStatus,
+  type OrderType,
+} from "@/app/lib/types/orders.db.types";
 import type { IRefundDB } from "@/app/lib/types/refund.db.types";
 import AppError from "@/app/lib/utilities/appError";
 import { generateUUID } from "@/app/lib/utilities/id";
+import { lang } from "@/app/lib/utilities/lang";
+import { RefundTranslate } from "@/public/locales/server/Refund.Translate";
 
 import { connectDB } from "../db/db";
+import { OrderRepository } from "../repositories/order.repository";
 import { RefundRepository } from "../repositories/refund.repository";
 
 export class RefundService {
+  private readonly orderRepository: OrderRepository;
+
   constructor(
     private readonly repository: RefundRepository = new RefundRepository(
       connectDB()
-    )
-  ) {}
+    ),
+    orderRepository?: OrderRepository
+  ) {
+    this.orderRepository = orderRepository ?? new OrderRepository(connectDB());
+  }
 
   async createRefundRequest(refundData: {
     user_id: string;
@@ -21,6 +36,81 @@ export class RefundService {
     issue?: string;
   }): Promise<IRefundDB> {
     try {
+      const order = (await this.orderRepository.findByInvoiceId(
+        refundData.invoice_id
+      )) as IOrderDB | OrderType | null;
+
+      if (!order) {
+        throw new AppError(RefundTranslate[lang].errors.orderNotFound, 404);
+      }
+
+      if (order.user_id !== refundData.user_id) {
+        throw new AppError(RefundTranslate[lang].errors.orderNotOwned, 403);
+      }
+
+      if (!isOrderRefundable(order.status as OrderStatus)) {
+        const statusName = getOrderStatusDisplayName(
+          order.status as OrderStatus,
+          lang
+        );
+        const errorMessage =
+          RefundTranslate[lang].errors.invalidOrderStatus.replace(
+            "{currentStatus}",
+            statusName
+          );
+        throw new AppError(errorMessage, 400);
+      }
+
+      const {payment} = (order as IOrderDB);
+      if (!payment?.transaction_id) {
+        throw new AppError(RefundTranslate[lang].errors.orderNotPaid, 400);
+      }
+
+      if (refundData.amount > order.total) {
+        const errorMessage =
+          RefundTranslate[lang].errors.refundAmountExceeded
+            .replace("{requested}", refundData.amount.toFixed(2))
+            .replace("{total}", order.total.toFixed(2));
+        throw new AppError(errorMessage, 400);
+      }
+
+      const existingRefunds = await this.repository.findByInvoiceId(
+        refundData.invoice_id
+      );
+
+      const pendingRefund = existingRefunds.find(
+        (r) => r.status === "pending"
+      );
+      if (pendingRefund) {
+        throw new AppError(
+          RefundTranslate[lang].errors.duplicateRefundPending,
+          409
+        );
+      }
+
+      const approvedRefunds = existingRefunds.filter(
+        (r) => r.status === "approved"
+      );
+      const totalApprovedAmount = approvedRefunds.reduce(
+        (sum, r) => sum + r.amount,
+        0
+      );
+      if (totalApprovedAmount >= order.total) {
+        throw new AppError(
+          RefundTranslate[lang].errors.refundAlreadyProcessed,
+          400
+        );
+      }
+
+      const remainingRefundable = order.total - totalApprovedAmount;
+      if (refundData.amount > remainingRefundable) {
+        const errorMessage =
+          RefundTranslate[lang].errors.refundAmountExceeded
+            .replace("{requested}", refundData.amount.toFixed(2))
+            .replace("{total}", remainingRefundable.toFixed(2));
+        throw new AppError(errorMessage, 400);
+      }
+
       const newRefund: IRefundDB = {
         _id: generateUUID(),
         user_id: refundData.user_id,
@@ -35,13 +125,16 @@ export class RefundService {
 
       const refund = await this.repository.create(newRefund);
       logger.info(
-        `Refund created: ${refund._id} for user: ${refundData.user_id}`
+        `Refund created: ${refund._id} for user: ${refundData.user_id}, invoice: ${refundData.invoice_id}`
       );
 
       return refund;
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       logger.error("Error creating refund:", error);
-      throw new AppError("Failed to create refund request", 500);
+      throw new AppError(RefundTranslate[lang].errors.createFailed, 500);
     }
   }
 
@@ -98,6 +191,11 @@ export class RefundService {
     _processedBy?: string
   ): Promise<IRefundDB> {
     try {
+      const existingRefund = await this.repository.findById(refundId);
+      if (!existingRefund) {
+        throw new AppError(RefundTranslate[lang].errors.noDocumentsFound, 404);
+      }
+
       const updatedRefund = await this.repository.updateStatus(
         refundId,
         status,
@@ -105,12 +203,51 @@ export class RefundService {
       );
 
       if (!updatedRefund) {
-        throw new AppError("Refund not found", 404);
+        throw new AppError(RefundTranslate[lang].errors.noDocumentsFound, 404);
       }
 
-      logger.info(`Refund ${refundId} status updated to: ${status}`);
+      if (
+        status === "approved" &&
+        existingRefund.status !== "approved"
+      ) {
+        const order = (await this.orderRepository.findByInvoiceId(
+          existingRefund.invoice_id
+        )) as IOrderDB | OrderType | null;
+
+        if (order) {
+          const allRefunds = await this.repository.findByInvoiceId(
+            existingRefund.invoice_id
+          );
+          const approvedRefunds = allRefunds.filter(
+            (r) => r.status === "approved"
+          );
+          const totalApprovedAmount = approvedRefunds.reduce(
+            (sum, r) => sum + r.amount,
+            0
+          );
+
+          if (totalApprovedAmount >= order.total) {
+            await this.orderRepository.updateStatus(
+              order._id,
+              OrderStatus.Refunded
+            );
+          } else if (totalApprovedAmount > 0) {
+            await this.orderRepository.updateStatus(
+              order._id,
+              OrderStatus.PartiallyRefunded
+            );
+          }
+        }
+      }
+
+      logger.info(
+        `Refund ${refundId} status updated to: ${status} by ${_processedBy}`
+      );
       return updatedRefund;
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       logger.error("Error updating refund status:", error);
       throw new AppError("Failed to update refund status", 500);
     }

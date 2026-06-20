@@ -387,6 +387,15 @@ export class OrderRepository extends BaseRepository<IOrderDB> {
         .first()) as unknown as OrderType
     );
   }
+
+  async findByInvoiceId(invoiceId: string): Promise<IOrderDB | OrderType | null> {
+    return (
+      ((await this.knex("orders_view")
+        .where("invoice_id", invoiceId)
+        .first()) as IOrderDB) ?? null
+    );
+  }
+
   async logAction(
     action: AuditAction,
     entityId: string,

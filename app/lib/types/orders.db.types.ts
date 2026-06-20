@@ -92,6 +92,16 @@ export const ORDER_STATUS_DISPLAY_NAMES: Record<string, Record<OrderStatus, stri
   },
 };
 
+export const REFUNDABLE_ORDER_STATUSES: OrderStatus[] = [
+  OrderStatus.Delivered,
+  OrderStatus.Completed,
+  OrderStatus.Shipped,
+];
+
+export function isOrderRefundable(status: OrderStatus): boolean {
+  return REFUNDABLE_ORDER_STATUSES.includes(status);
+}
+
 export function getOrderStatusDisplayName(status: OrderStatus, language: string = "en"): string {
   const langKey = language === "uk" ? "uk" : "en";
   return ORDER_STATUS_DISPLAY_NAMES[langKey][status] || status;
