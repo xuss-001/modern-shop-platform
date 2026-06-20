@@ -117,9 +117,17 @@ export class StripeService {
       return cachedSession;
     }
 
-    // RETRY LOOP
     while (retryCount < MAX_RETRIES) {
+      let stripeSession: Stripe.Checkout.Session | null = null;
       try {
+        stripeSession = await this.createStripeCheckoutSession(
+          user,
+          validProducts,
+          shipping_info,
+          BASE_URL,
+          idempotencyKey
+        );
+
         const result = await this.knex.transaction(async (trx) => {
           await this.reserveInventoryWithRetry(
             validProducts.map((p) => ({
@@ -132,24 +140,40 @@ export class StripeService {
             trx
           );
 
-          const session = await this.createStripeCheckoutSession(
-            user,
-            validProducts,
-            shipping_info,
-            BASE_URL,
-            idempotencyKey
-          );
-          await this.cacheSession(idempotencyKey, session);
+          await trx("stripe_sessions").insert({
+            _id: generateUUID(),
+            session_id: stripeSession!.id,
+            user_id: user._id,
+            idempotency_key: idempotencyKey,
+            status: "pending",
+            expires_at: new Date((stripeSession!.expires_at ?? 0) * 1000),
+          }).onConflict("session_id").ignore();
 
-          return { sessionId: session.id, url: session.url! };
+          await this.cacheSession(idempotencyKey, stripeSession!);
+          return { sessionId: stripeSession!.id, url: stripeSession!.url! };
         });
 
-        return result; // ✅ Only return after successful transaction
+        return result;
       } catch (error) {
+        if (stripeSession) {
+          try {
+            await stripe.checkout.sessions.expire(stripeSession.id);
+            logger.log({
+              level: "info",
+              message: `[Stripe] Expired session ${stripeSession.id} due to transaction failure`,
+            });
+          } catch (expireError) {
+            logger.error(
+              `[Stripe] Failed to expire session ${stripeSession.id}:`,
+              expireError
+            );
+          }
+        }
+
         if (this.isTransientError(error)) {
           retryCount++;
-          await setTimeout(50 * retryCount); // exponential backoff
-          continue; // 🔁 try again
+          await setTimeout(50 * retryCount);
+          continue;
         }
 
         await this.handleCreateSessionError(error as Error, user);
@@ -178,6 +202,11 @@ export class StripeService {
       )
     );
 
+    const reservationTimeoutSec = this.RESERVATION_TIMEOUT;
+    const STRIPE_MIN_EXPIRES_SEC = 30 * 60; // Stripe requires min 30 minutes
+    const expiresAtSec = Math.max(reservationTimeoutSec, STRIPE_MIN_EXPIRES_SEC);
+    const expiresAt = Math.floor(Date.now() / 1000) + expiresAtSec;
+
     // 4. Proceed with session creation
     return await stripe.checkout.sessions.create(
       {
@@ -186,6 +215,7 @@ export class StripeService {
         customer_email: user.email,
         client_reference_id: user._id.toString(),
         line_items: lineItems,
+        expires_at: expiresAt,
         success_url: new URL("/account/orders/success", BASE_URL).toString(),
         cancel_url: new URL("/account/orders/cancel", BASE_URL).toString(),
         payment_intent_data: {
@@ -272,7 +302,12 @@ export class StripeService {
       message: `[Stripe] Checkout session expired: ${session.id}`,
     });
     const userId = session.client_reference_id as string | undefined;
-    await this.releaseUserPendingReservations(userId, trx);
+    await Promise.all([
+      this.releaseUserPendingReservations(userId, trx),
+      trx("stripe_sessions")
+        .where("session_id", session.id)
+        .update({ status: "expired" }),
+    ]);
   }
   private async handleCheckoutSessionFailed(
     session: Stripe.Checkout.Session,
@@ -283,7 +318,12 @@ export class StripeService {
       message: `[Stripe] Checkout session async payment failed: ${session.id}`,
     });
     const userId = session.client_reference_id as string | undefined;
-    await this.releaseUserPendingReservations(userId, trx);
+    await Promise.all([
+      this.releaseUserPendingReservations(userId, trx),
+      trx("stripe_sessions")
+        .where("session_id", session.id)
+        .update({ status: "failed" }),
+    ]);
   }
   public async releaseUserPendingReservations(
     userId: string | undefined,
@@ -379,6 +419,9 @@ export class StripeService {
       // Update inventory and clear cart
       await this.updateInventory(orderItems, user, trx);
       await this.userCartService.clearCart(user._id.toString(), trx);
+      await trx("stripe_sessions")
+        .where("session_id", session.id)
+        .update({ status: "completed" });
 
       // Send order confirmation
       // await this.sendOrderConfirmation(user, order, transaction);
