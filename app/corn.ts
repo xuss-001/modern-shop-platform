@@ -1,17 +1,10 @@
 import cron from "node-cron";
 
-import Stripe from "stripe";
-
 import logger from "./lib/logger/logs";
 import type { IProductDB, IReservationDB } from "./lib/types/products.db.types";
 import { connectDB } from "./server/db/db";
 
 const knex = connectDB();
-const stripe = new Stripe(process.env.STRIPE_SECRET!, {
-  maxNetworkRetries: 2,
-  timeout: 10_000,
-  typescript: true,
-});
 
 // Define the async function to handle expired reservations
 async function checkExpiredReservations() {
@@ -109,21 +102,6 @@ async function checkStaleStripeSessions() {
 
     for (const session of staleSessions) {
       try {
-        try {
-          await stripe.checkout.sessions.expire(session.session_id);
-          logger.log({
-            level: "info",
-            message: `[CRON] Expired Stripe session ${session.session_id}`,
-          });
-        } catch (expireError: any) {
-          if (expireError?.statusCode !== 404) {
-            logger.error(
-              `[CRON] Failed to expire Stripe session ${session.session_id}:`,
-              expireError
-            );
-          }
-        }
-
         if (session.status === "pending") {
           await knex.transaction(async (trx) => {
             const pendingReservations = await trx<IReservationDB>("reservations")
