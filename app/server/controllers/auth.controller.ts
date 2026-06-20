@@ -45,10 +45,8 @@ class AuthController {
     // res.json({ user, token: generateToken(user) });
     return NextResponse.json({ ...authResult }, { status: 200 });
   }
-  async logout(_req: NextRequest) {
-    // const device_info = await getDeviceFingerprint(req);
-    await this.userService.logOut();
-    // await this.userService.logOut(req.user?._id, device_info);
+  async logout(req: NextRequest) {
+    await this.userService.logOut(String(req.user?._id));
     return NextResponse.json(
       { message: AuthTranslate[lang].auth.logOut.logOutSuccess },
       { status: 200 }

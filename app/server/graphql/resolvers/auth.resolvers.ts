@@ -105,10 +105,9 @@ export const authResolvers = {
       //     };
       //   }
     },
-    logoutUser: async (_parent: unknown, _args: unknown, _context: Context) => {
-      // const device_info = await getDeviceFingerprint(req);
-      await userService.logOut();
-      // await this.userService.logOut(req.user?._id, device_info);
+    logoutUser: async (_parent: unknown, _args: unknown, { req }: Context) => {
+      await AuthMiddleware.requireAuth([])(req);
+      await userService.logOut(String(req.user?._id));
 
       return { message: AuthTranslate[lang].auth.logOut.logOutSuccess };
     },

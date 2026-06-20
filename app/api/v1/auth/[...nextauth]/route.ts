@@ -12,6 +12,9 @@ import twoFactorController from "@/app/server/controllers/2fa.controller";
 import authController from "@/app/server/controllers/auth.controller";
 import ErrorHandler from "@/app/server/controllers/error.controller";
 import sessionController from "@/app/server/controllers/session.controller";
+import { SessionService } from "@/app/server/services/session.service";
+import { TokensService } from "@/app/server/services/tokens.service";
+
 import { authControllerTranslate } from "@/public/locales/server/authControllerTranslate";
 
 const REFRESH_THRESHOLD = 3 * 60 * 1000; // Refresh 3 minutes before expiration
@@ -219,6 +222,22 @@ const authOptions: AuthOptions = {
     newUser: "/auth/register",
 
     // error: "/auth/error",
+  },
+
+  events: {
+    async signOut({ token }) {
+      try {
+        const user = token?.user as UserAuthType | undefined;
+        if (user?._id) {
+          const sessionService = new SessionService();
+          await sessionService.revokeAllSessions(String(user._id));
+        }
+      } catch {
+        // Best-effort: if session revocation fails, we still complete signOut
+      }
+      const tokensService = new TokensService();
+      await tokensService.clearRefreshTokenCookies();
+    },
   },
 
   secret: process.env.NEXTAUTH_SECRET,

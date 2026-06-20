@@ -301,9 +301,12 @@ export class UserService {
     }
     return user;
   }
-  async logOut(): Promise<{
+  async logOut(user_id?: string): Promise<{
     message: string;
   }> {
+    if (user_id) {
+      await this.sessionService.revokeAllSessions(user_id);
+    }
     await this.tokensService.clearRefreshTokenCookies();
 
     return { message: AuthTranslate[lang].auth.logOut.logOutSuccess };
@@ -735,7 +738,7 @@ export class UserService {
     await Promise.all([
       this.repository.updateUserStatus(user_id, UserStatus.SUSPENDED),
       this.sessionService.revokeAllSessions(user_id),
-      this.logOut(),
+      this.logOut(user_id),
     ]);
   }
 
