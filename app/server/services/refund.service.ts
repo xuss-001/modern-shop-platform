@@ -16,16 +16,21 @@ import { connectDB } from "../db/db";
 import { OrderRepository } from "../repositories/order.repository";
 import { RefundRepository } from "../repositories/refund.repository";
 
+import { OrderService } from "./order.service";
+
 export class RefundService {
   private readonly orderRepository: OrderRepository;
+  private readonly orderService: OrderService;
 
   constructor(
     private readonly repository: RefundRepository = new RefundRepository(
       connectDB()
     ),
-    orderRepository?: OrderRepository
+    orderRepository?: OrderRepository,
+    orderService?: OrderService
   ) {
     this.orderRepository = orderRepository ?? new OrderRepository(connectDB());
+    this.orderService = orderService ?? new OrderService();
   }
 
   async createRefundRequest(refundData: {
@@ -226,16 +231,25 @@ export class RefundService {
             0
           );
 
+          let targetStatus: OrderStatus | null = null;
           if (totalApprovedAmount >= order.total) {
-            await this.orderRepository.updateStatus(
-              order._id,
-              OrderStatus.Refunded
-            );
+            targetStatus = OrderStatus.Refunded;
           } else if (totalApprovedAmount > 0) {
-            await this.orderRepository.updateStatus(
-              order._id,
-              OrderStatus.PartiallyRefunded
-            );
+            targetStatus = OrderStatus.PartiallyRefunded;
+          }
+
+          if (targetStatus && order.status !== targetStatus) {
+            try {
+              await this.orderService.updateOrderStatus(
+                order._id,
+                targetStatus
+              );
+            } catch (orderError) {
+              logger.error(
+                `Failed to update order status after refund approval for order ${order._id}:`,
+                orderError
+              );
+            }
           }
         }
       }

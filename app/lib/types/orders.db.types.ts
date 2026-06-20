@@ -27,7 +27,11 @@ export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
     OrderStatus.OnHold,
     OrderStatus.Failed,
   ],
-  [OrderStatus.Shipped]: [OrderStatus.Delivered],
+  [OrderStatus.Shipped]: [
+    OrderStatus.Delivered,
+    OrderStatus.Refunded,
+    OrderStatus.PartiallyRefunded,
+  ],
   [OrderStatus.Delivered]: [
     OrderStatus.Completed,
     OrderStatus.Disputed,
@@ -43,7 +47,7 @@ export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
     OrderStatus.Processing,
     OrderStatus.Cancelled,
   ],
-  [OrderStatus.PartiallyRefunded]: [],
+  [OrderStatus.PartiallyRefunded]: [OrderStatus.Refunded],
   [OrderStatus.Disputed]: [
     OrderStatus.Refunded,
     OrderStatus.PartiallyRefunded,
