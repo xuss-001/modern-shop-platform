@@ -5,6 +5,10 @@ import {
   type AuditAction,
   type IAuditLogChangesDB,
 } from "@/app/lib/types/audit.db.types";
+import {
+  canTransitionOrderStatus,
+  type OrderStatus,
+} from "@/app/lib/types/orders.db.types";
 import type { QueryOptionConfig } from "@/app/lib/types/queryBuilder.types";
 import AppError from "@/app/lib/utilities/appError";
 import { lang } from "@/app/lib/utilities/lang";
@@ -59,6 +63,20 @@ export class OrderService {
 
     status: UpdateOrderStatusDto["status"]
   ) {
+    const existingOrder = await this.repository.findById(orderId);
+    if (!existingOrder) {
+      throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
+    }
+
+    if (existingOrder.status !== status) {
+      if (!canTransitionOrderStatus(existingOrder.status as OrderStatus, status as OrderStatus)) {
+        const errorMessage = OrderTranslate[lang].errors.invalidStatusTransition
+          .replace("{from}", existingOrder.status)
+          .replace("{to}", status);
+        throw new AppError(errorMessage, 400);
+      }
+    }
+
     const order = await this.repository.updateStatus(orderId, status);
     if (!order) {
       throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
@@ -67,6 +85,22 @@ export class OrderService {
   }
   async updateOrder(id: string, dto: UpdateOrderDto) {
     return await this.repository.transaction(async (trx) => {
+      if (dto.status !== undefined) {
+        const existingOrder = await this.repository.findById(id);
+        if (!existingOrder) {
+          throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
+        }
+
+        if (existingOrder.status !== dto.status) {
+          if (!canTransitionOrderStatus(existingOrder.status as OrderStatus, dto.status as OrderStatus)) {
+            const errorMessage = OrderTranslate[lang].errors.invalidStatusTransition
+              .replace("{from}", existingOrder.status)
+              .replace("{to}", dto.status);
+            throw new AppError(errorMessage, 400);
+          }
+        }
+      }
+
       const order = await this.repository.updateDetails(id, dto, trx);
       if (!order) {
         throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);

@@ -9,7 +9,11 @@ import toast from "react-hot-toast";
 import { FiCalendar, FiEye, FiTrash2 } from "react-icons/fi";
 import { HiFilter } from "react-icons/hi";
 
-import { OrderStatus, type OrderType } from "@/app/lib/types/orders.db.types";
+import {
+  getAllowedOrderStatuses,
+  OrderStatus,
+  type OrderType,
+} from "@/app/lib/types/orders.db.types";
 import { lang } from "@/app/lib/utilities/lang";
 import Pagination, {
   type PaginationType,
@@ -401,7 +405,17 @@ const AdminOrdersDashboard: FC<AdminOrdersDashboardProps> = ({
                   <td className="px-4 py-3">
                     <Select
                       value={order.status}
-                      options={statusOptions}
+                      options={(() => {
+                        const allowed = getAllowedOrderStatuses(order.status as OrderStatus);
+                        const allOptions = [...allowed];
+                        if (!allOptions.includes(order.status as OrderStatus)) {
+                          allOptions.unshift(order.status as OrderStatus);
+                        }
+                        return allOptions.map((status) => ({
+                          value: status,
+                          label: ordersTranslate.orders[lang].filter.select.options[status],
+                        }));
+                      })()}
                       onChange={(e) =>
                         handleStatusUpdate(
                           order._id,
@@ -409,7 +423,7 @@ const AdminOrdersDashboard: FC<AdminOrdersDashboardProps> = ({
                         )
                       }
                       customStyle={StatusColors[order.status]}
-                      disabled={updatingOrderId === order._id}
+                      disabled={updatingOrderId === order._id || getAllowedOrderStatuses(order.status as OrderStatus).length === 0}
                     />
                     {updatingOrderId === order._id && (
                       <div className="text-xs text-blue-500 mt-1">

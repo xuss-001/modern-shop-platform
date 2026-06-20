@@ -106,6 +106,7 @@ export const OrderTranslate = {
     },
     errors: {
       noDocumentsFound: "No documents found",
+      invalidStatusTransition: "Invalid status transition. Cannot change order status from {from} to {to}.",
     },
   },
   uk: {
@@ -216,6 +217,7 @@ export const OrderTranslate = {
     },
     errors: {
       noDocumentsFound: "Документи не знайдено",
+      invalidStatusTransition: "Неприпустимий перехід статусу. Не можна змінити статус замовлення з {from} на {to}.",
     },
   },
 };

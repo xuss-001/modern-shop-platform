@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import toast from "react-hot-toast";
 
-import { OrderStatus, type OrderType } from "@/app/lib/types/orders.db.types";
+import {
+  getAllowedOrderStatuses,
+  type OrderStatus,
+  type OrderType,
+} from "@/app/lib/types/orders.db.types";
 import { formatCurrency } from "@/app/lib/utilities/formatCurrency";
 import { lang } from "@/app/lib/utilities/lang";
 import Button from "@/components/ui/Button";
@@ -187,7 +191,7 @@ const AdminOrderDetails = ({ order }: AdminOrderDetailsProps) => {
         <CardHeader className="text-lg font-semibold">Order Status</CardHeader>
         <CardContent className="flex items-center gap-4">
           <Select
-            options={Object.values(OrderStatus).map((status) => ({
+            options={getAllowedOrderStatuses(order.status as OrderStatus).map((status) => ({
               label: ordersTranslate.orders[lang].filter.select.options[status],
               value: status,
             }))}
@@ -199,7 +203,7 @@ const AdminOrderDetails = ({ order }: AdminOrderDetailsProps) => {
           />
           <Button
             onClick={handleStatusUpdate}
-            disabled={loading || status === order.status}
+            disabled={loading || status === order.status || getAllowedOrderStatuses(order.status as OrderStatus).length === 0}
           >
             {loading ? "Updating..." : "Update Status"}
           </Button>

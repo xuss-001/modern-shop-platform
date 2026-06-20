@@ -13,6 +13,55 @@ export enum OrderStatus {
   PartiallyRefunded = "partially_refunded", // Part of the order refunded
   Disputed = "disputed", // Customer has raised a dispute
 }
+
+export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  [OrderStatus.Pending]: [
+    OrderStatus.Processing,
+    OrderStatus.Cancelled,
+    OrderStatus.Failed,
+    OrderStatus.OnHold,
+  ],
+  [OrderStatus.Processing]: [
+    OrderStatus.Shipped,
+    OrderStatus.Cancelled,
+    OrderStatus.OnHold,
+    OrderStatus.Failed,
+  ],
+  [OrderStatus.Shipped]: [OrderStatus.Delivered],
+  [OrderStatus.Delivered]: [
+    OrderStatus.Completed,
+    OrderStatus.Disputed,
+    OrderStatus.Refunded,
+    OrderStatus.PartiallyRefunded,
+  ],
+  [OrderStatus.Completed]: [OrderStatus.Refunded, OrderStatus.PartiallyRefunded],
+  [OrderStatus.Cancelled]: [],
+  [OrderStatus.Refunded]: [],
+  [OrderStatus.Failed]: [],
+  [OrderStatus.OnHold]: [
+    OrderStatus.Pending,
+    OrderStatus.Processing,
+    OrderStatus.Cancelled,
+  ],
+  [OrderStatus.PartiallyRefunded]: [],
+  [OrderStatus.Disputed]: [
+    OrderStatus.Refunded,
+    OrderStatus.PartiallyRefunded,
+    OrderStatus.Completed,
+  ],
+};
+
+export function canTransitionOrderStatus(
+  from: OrderStatus,
+  to: OrderStatus
+): boolean {
+  const allowedTransitions = ORDER_STATUS_TRANSITIONS[from];
+  return allowedTransitions.includes(to);
+}
+
+export function getAllowedOrderStatuses(current: OrderStatus): OrderStatus[] {
+  return ORDER_STATUS_TRANSITIONS[current];
+}
 export interface IOrderDB {
   _id: string;
   user_id: string;
