@@ -3,6 +3,11 @@ import nodemailer from "nodemailer";
 
 import logger from "@/app/lib/logger/logs";
 import { SecurityAuditAction } from "@/app/lib/types/audit.db.types";
+import {
+  getOrderStatusDisplayName,
+  OrderStatus,
+  type OrderStatusNotificationData,
+} from "@/app/lib/types/orders.db.types";
 import type { DeviceInfo } from "@/app/lib/types/session.types";
 import type { UserRepository } from "@/app/server/repositories/user.repository";
 
@@ -872,5 +877,220 @@ export class EmailService {
       html: this.baseTemplate(content),
       priority: "high",
     });
+  }
+
+  private getStatusChangeEmailIcon(newStatus: OrderStatus): string {
+    const iconMap: Record<OrderStatus, string> = {
+      [OrderStatus.Pending]: "⏳",
+      [OrderStatus.Processing]: "🔧",
+      [OrderStatus.Shipped]: "📦",
+      [OrderStatus.Delivered]: "🚚",
+      [OrderStatus.Completed]: "✅",
+      [OrderStatus.Cancelled]: "❌",
+      [OrderStatus.Refunded]: "💰",
+      [OrderStatus.Failed]: "⚠️",
+      [OrderStatus.OnHold]: "⏸️",
+      [OrderStatus.PartiallyRefunded]: "💵",
+      [OrderStatus.Disputed]: "⚖️",
+    };
+    return iconMap[newStatus] || "📋";
+  }
+
+  private getStatusChangeColor(newStatus: OrderStatus): string {
+    const colorMap: Record<OrderStatus, string> = {
+      [OrderStatus.Pending]: "#ecc94b",
+      [OrderStatus.Processing]: "#805ad5",
+      [OrderStatus.Shipped]: "#3182ce",
+      [OrderStatus.Delivered]: "#38a169",
+      [OrderStatus.Completed]: "#276749",
+      [OrderStatus.Cancelled]: "#e53e3e",
+      [OrderStatus.Refunded]: "#2b6cb0",
+      [OrderStatus.Failed]: "#718096",
+      [OrderStatus.OnHold]: "#dd6b20",
+      [OrderStatus.PartiallyRefunded]: "#5a67d8",
+      [OrderStatus.Disputed]: "#e53e3e",
+    };
+    return colorMap[newStatus] || "#4a5568";
+  }
+
+  async sendOrderStatusNotification(
+    data: OrderStatusNotificationData
+  ): Promise<void> {
+    const {
+      userName,
+      userEmail,
+      oldStatus,
+      newStatus,
+      invoiceId,
+      total,
+      currency,
+      itemsCount,
+      language,
+      orderLink,
+    } = data;
+
+    const lang = language === "uk" ? "uk" : "en";
+    const oldStatusName = getOrderStatusDisplayName(oldStatus, lang);
+    const newStatusName = getOrderStatusDisplayName(newStatus, lang);
+    const icon = this.getStatusChangeEmailIcon(newStatus);
+    const statusColor = this.getStatusChangeColor(newStatus);
+    const viewOrderLink = orderLink || `${this.appUrl}/account/orders`;
+
+    const isUk = lang === "uk";
+    const subject = isUk
+      ? `${icon} Оновлення статусу замовлення #${invoiceId}`
+      : `${icon} Order #${invoiceId} Status Update`;
+
+    const greeting = isUk
+      ? `Привіт, ${userName}!`
+      : `Hi ${userName},`;
+
+    const statusChangeText = isUk
+      ? `Статус вашого замовлення <strong>#${invoiceId}</strong> оновлено з <strong>${oldStatusName}</strong> на`
+      : `The status of your order <strong>#${invoiceId}</strong> has been updated from <strong>${oldStatusName}</strong> to`;
+
+    const summaryLabel = isUk ? "Підсумок замовлення" : "Order Summary";
+    const itemsLabel = isUk ? "Товарів" : "Items";
+    const totalLabel = isUk ? "Загальна сума" : "Total";
+    const viewButtonText = isUk ? "Переглянути замовлення" : "View Order";
+
+    const additionalMessage = this.getStatusChangeAdditionalMessage(newStatus, lang);
+
+    const contactSupportText = isUk
+      ? "Якщо у вас виникли питання, зв'яжіться з нашою службою підтримки."
+      : "If you have any questions, please contact our support team.";
+
+    const content = `
+      <h2 style="color: #2d3748; margin-top: 0;">
+        ${icon} ${isUk ? "Оновлення статусу замовлення" : "Order Status Update"}
+      </h2>
+      <p style="color: #4a5568; font-size: 16px;">${greeting}</p>
+      <p style="color: #4a5568; font-size: 16px;">${statusChangeText}</p>
+      
+      <div style="background: ${statusColor}15; border-left: 4px solid ${statusColor}; 
+                  padding: 20px; margin: 25px 0; border-radius: 6px;">
+        <div style="text-align: center;">
+          <div style="font-size: 20px; font-weight: 600; color: ${statusColor}; margin-bottom: 8px;">
+            ${icon} ${newStatusName.toUpperCase()}
+          </div>
+        </div>
+      </div>
+
+      <div style="background: #f7fafc; padding: 20px; border-radius: 8px; margin: 25px 0;">
+        <h3 style="color: #2d3748; margin-top: 0; margin-bottom: 15px;">${summaryLabel}</h3>
+        <table style="width: 100%; border-collapse: collapse;">
+          <tr>
+            <td style="padding: 10px 0; color: #4a5568; font-weight: 500;">
+              ${isUk ? "Номер замовлення" : "Order ID"}
+            </td>
+            <td style="padding: 10px 0; color: #2d3748; text-align: right; font-weight: 600;">
+              #${invoiceId}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 0; color: #4a5568; font-weight: 500; border-top: 1px solid #e2e8f0;">
+              ${itemsLabel}
+            </td>
+            <td style="padding: 10px 0; color: #2d3748; text-align: right; border-top: 1px solid #e2e8f0;">
+              ${itemsCount}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 0; color: #4a5568; font-weight: 500; border-top: 1px solid #e2e8f0;">
+              ${totalLabel}
+            </td>
+            <td style="padding: 10px 0; color: #2d3748; text-align: right; font-weight: 600; border-top: 1px solid #e2e8f0;">
+              ${currency} ${total.toFixed(2)}
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      ${additionalMessage}
+
+      <div style="text-align: center; margin: 30px 0;">
+        ${this.createButton(viewOrderLink, viewButtonText)}
+      </div>
+
+      <p style="color: #718096; font-size: 14px; margin-top: 20px;">
+        ${contactSupportText}
+      </p>
+    `;
+
+    try {
+      await this.sendEmail(userEmail, {
+        subject,
+        html: this.baseTemplate(content),
+        priority: "normal",
+      });
+    } catch (error) {
+      logger.error(
+        `Failed to send order status notification for order ${invoiceId}:`,
+        error
+      );
+    }
+  }
+
+  private getStatusChangeAdditionalMessage(
+    newStatus: OrderStatus,
+    lang: string
+  ): string {
+    const isUk = lang === "uk";
+
+    const messages: Record<OrderStatus, { en: string; uk: string }> = {
+      [OrderStatus.Processing]: {
+        en: "🔧 Your order is being processed. We're preparing your items for shipment.",
+        uk: "🔧 Ваше замовлення обробляється. Ми готуємо товари до відправки.",
+      },
+      [OrderStatus.Shipped]: {
+        en: "📦 Great news! Your order has been shipped and is on its way to you.",
+        uk: "📦 Чудова новина! Ваше замовлення відправлено і вже їде до вас.",
+      },
+      [OrderStatus.Delivered]: {
+        en: "🚚 Your order has been delivered! Please check your delivery location.",
+        uk: "🚚 Ваше замовлення доставлено! Перевірте місце отримання.",
+      },
+      [OrderStatus.Completed]: {
+        en: "✅ Thank you for your purchase! Your order is now complete. We'd love to hear your feedback!",
+        uk: "✅ Дякуємо за покупку! Ваше замовлення завершено. Ми будемо раді вашому відгуку!",
+      },
+      [OrderStatus.Cancelled]: {
+        en: "❌ Your order has been cancelled. If you have questions, please contact support.",
+        uk: "❌ Ваше замовлення скасовано. Якщо виникли питання, зв'яжіться з підтримкою.",
+      },
+      [OrderStatus.Refunded]: {
+        en: "💰 Your refund has been processed. The funds should appear in your account within 5-10 business days.",
+        uk: "💰 Повернення коштів оброблено. Кошти надійдуть на ваш рахунок протягом 5-10 робочих днів.",
+      },
+      [OrderStatus.OnHold]: {
+        en: "⏸️ Your order is currently on hold. Our team will review it shortly.",
+        uk: "⏸️ Ваше замовлення тимчасово призупинено. Наша команда скоро його перевірить.",
+      },
+      [OrderStatus.Disputed]: {
+        en: "⚖️ We've received your dispute. Our team will review the case and get back to you soon.",
+        uk: "⚖️ Ми отримали ваш заперечення. Команда розгляне випадок і зв'яжеться з вами.",
+      },
+      [OrderStatus.PartiallyRefunded]: {
+        en: "💵 A partial refund has been processed. Check your payment method for details.",
+        uk: "💵 Часткове повернення коштів оброблено. Деталі дивіться у способі оплати.",
+      },
+      [OrderStatus.Failed]: {
+        en: "⚠️ Unfortunately, we encountered an issue with your order. Please contact our support team for assistance.",
+        uk: "⚠️ На жаль, виникла проблема з вашим замовленням. Зв'яжіться з підтримкою.",
+      },
+      [OrderStatus.Pending]: {
+        en: "⏳ Your order is pending and will be processed shortly.",
+        uk: "⏳ Ваше замовлення очікує на обробку і буде оброблено найближчим часом.",
+      },
+    };
+
+    const message = messages[newStatus]?.[isUk ? "uk" : "en"] || "";
+    if (!message) {return "";}
+
+    return `
+      <div style="background: #ebf8ff; padding: 18px; border-radius: 6px; border: 1px solid #bee3f8;">
+        <p style="margin: 0; color: #2c5282; font-size: 15px;">${message}</p>
+      </div>
+    `;
   }
 }

@@ -7,7 +7,11 @@ import {
 } from "@/app/lib/types/audit.db.types";
 import {
   canTransitionOrderStatus,
+  type IOrderDB,
+  type IOrderItemDB,
   type OrderStatus,
+  type OrderStatusNotificationData,
+  type OrderType,
 } from "@/app/lib/types/orders.db.types";
 import type { QueryOptionConfig } from "@/app/lib/types/queryBuilder.types";
 import AppError from "@/app/lib/utilities/appError";
@@ -22,6 +26,8 @@ import type {
   UpdateOrderStatusDto,
 } from "../dtos/order.dto";
 import { OrderRepository } from "../repositories/order.repository";
+
+import { emailService } from "./index";
 
 export class OrderService {
   constructor(
@@ -58,6 +64,47 @@ export class OrderService {
   async getOrdersByUserId(user_id: string, options: QueryOptionConfig) {
     return await this.repository.findByUser(user_id, options);
   }
+
+  private async sendStatusChangeNotification(
+    fullOrder: IOrderDB | OrderType,
+    oldStatus: OrderStatus,
+    newStatus: OrderStatus,
+    language: string
+  ): Promise<void> {
+    try {
+      const order = fullOrder as unknown as OrderType;
+      const userInfo = order.user_info;
+      if (!userInfo?.email) {
+        return;
+      }
+
+      const itemsCount = Array.isArray(order.items)
+        ? order.items.reduce(
+            (sum: number, item: IOrderItemDB) => sum + (item.quantity || 0),
+            0
+          )
+        : 0;
+
+      const notificationData: OrderStatusNotificationData = {
+        orderId: order._id,
+        invoiceId: order.invoice_id,
+        userName: userInfo.name || "Customer",
+        userEmail: userInfo.email,
+        oldStatus,
+        newStatus,
+        total: order.total,
+        currency: order.currency,
+        itemsCount,
+        language,
+      };
+
+      await emailService.sendOrderStatusNotification(notificationData);
+    } catch (_error) {
+      // Don't let email failure block the order update
+      // Error is already logged in EmailService
+    }
+  }
+
   async updateOrderStatus(
     orderId: string,
 
@@ -68,11 +115,14 @@ export class OrderService {
       throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
     }
 
-    if (existingOrder.status !== status) {
-      if (!canTransitionOrderStatus(existingOrder.status as OrderStatus, status as OrderStatus)) {
+    const oldStatus = existingOrder.status as OrderStatus;
+    const newStatus = status as OrderStatus;
+
+    if (oldStatus !== newStatus) {
+      if (!canTransitionOrderStatus(oldStatus, newStatus)) {
         const errorMessage = OrderTranslate[lang].errors.invalidStatusTransition
-          .replace("{from}", existingOrder.status)
-          .replace("{to}", status);
+          .replace("{from}", oldStatus)
+          .replace("{to}", newStatus);
         throw new AppError(errorMessage, 400);
       }
     }
@@ -81,21 +131,36 @@ export class OrderService {
     if (!order) {
       throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
     }
+
+    if (oldStatus !== newStatus) {
+      const fullOrder = (await this.repository.findById(orderId)) as IOrderDB | OrderType;
+      if (fullOrder) {
+        void this.sendStatusChangeNotification(fullOrder, oldStatus, newStatus, lang);
+      }
+    }
+
     return order;
   }
   async updateOrder(id: string, dto: UpdateOrderDto) {
     return await this.repository.transaction(async (trx) => {
+      let existingOrder: IOrderDB | OrderType | null = null;
+      let oldStatus: OrderStatus | null = null;
+      let newStatus: OrderStatus | null = null;
+
       if (dto.status !== undefined) {
-        const existingOrder = await this.repository.findById(id);
+        existingOrder = await this.repository.findById(id);
         if (!existingOrder) {
           throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
         }
 
-        if (existingOrder.status !== dto.status) {
-          if (!canTransitionOrderStatus(existingOrder.status as OrderStatus, dto.status as OrderStatus)) {
+        oldStatus = existingOrder.status as OrderStatus;
+        newStatus = dto.status as OrderStatus;
+
+        if (oldStatus !== newStatus) {
+          if (!canTransitionOrderStatus(oldStatus, newStatus)) {
             const errorMessage = OrderTranslate[lang].errors.invalidStatusTransition
-              .replace("{from}", existingOrder.status)
-              .replace("{to}", dto.status);
+              .replace("{from}", oldStatus)
+              .replace("{to}", newStatus);
             throw new AppError(errorMessage, 400);
           }
         }
@@ -105,6 +170,14 @@ export class OrderService {
       if (!order) {
         throw new AppError(OrderTranslate[lang].errors.noDocumentsFound, 404);
       }
+
+      if (oldStatus !== null && newStatus !== null && oldStatus !== newStatus) {
+        const fullOrder = (await this.repository.findById(id)) as IOrderDB | OrderType;
+        if (fullOrder) {
+          void this.sendStatusChangeNotification(fullOrder, oldStatus, newStatus, lang);
+        }
+      }
+
       return order;
     });
   }

@@ -62,6 +62,54 @@ export function canTransitionOrderStatus(
 export function getAllowedOrderStatuses(current: OrderStatus): OrderStatus[] {
   return ORDER_STATUS_TRANSITIONS[current];
 }
+
+export const ORDER_STATUS_DISPLAY_NAMES: Record<string, Record<OrderStatus, string>> = {
+  en: {
+    [OrderStatus.Pending]: "Pending",
+    [OrderStatus.Processing]: "Processing",
+    [OrderStatus.Shipped]: "Shipped",
+    [OrderStatus.Delivered]: "Delivered",
+    [OrderStatus.Completed]: "Completed",
+    [OrderStatus.Cancelled]: "Cancelled",
+    [OrderStatus.Refunded]: "Refunded",
+    [OrderStatus.Failed]: "Failed",
+    [OrderStatus.OnHold]: "On Hold",
+    [OrderStatus.PartiallyRefunded]: "Partially Refunded",
+    [OrderStatus.Disputed]: "Disputed",
+  },
+  uk: {
+    [OrderStatus.Pending]: "В очікуванні",
+    [OrderStatus.Processing]: "Обробляється",
+    [OrderStatus.Shipped]: "Відправлено",
+    [OrderStatus.Delivered]: "Доставлено",
+    [OrderStatus.Completed]: "Завершено",
+    [OrderStatus.Cancelled]: "Скасовано",
+    [OrderStatus.Refunded]: "Повернено",
+    [OrderStatus.Failed]: "Не вдалося",
+    [OrderStatus.OnHold]: "На утриманні",
+    [OrderStatus.PartiallyRefunded]: "Частково повернено",
+    [OrderStatus.Disputed]: "Спірне",
+  },
+};
+
+export function getOrderStatusDisplayName(status: OrderStatus, language: string = "en"): string {
+  const langKey = language === "uk" ? "uk" : "en";
+  return ORDER_STATUS_DISPLAY_NAMES[langKey][status] || status;
+}
+
+export interface OrderStatusNotificationData {
+  orderId: string;
+  invoiceId: string;
+  userName: string;
+  userEmail: string;
+  oldStatus: OrderStatus;
+  newStatus: OrderStatus;
+  total: number;
+  currency: string;
+  itemsCount: number;
+  language: string;
+  orderLink?: string;
+}
 export interface IOrderDB {
   _id: string;
   user_id: string;
