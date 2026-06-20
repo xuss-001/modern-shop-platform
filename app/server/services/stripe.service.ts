@@ -242,6 +242,18 @@ export class StripeService {
             trx
           );
           break;
+        case "checkout.session.expired":
+          await this.handleCheckoutSessionExpired(
+            event.data.object as Stripe.Checkout.Session,
+            trx
+          );
+          break;
+        case "checkout.session.async_payment_failed":
+          await this.handleCheckoutSessionFailed(
+            event.data.object as Stripe.Checkout.Session,
+            trx
+          );
+          break;
         case "charge.refunded":
           await this.handleChargeRefunded(
             event.data.object as Stripe.Charge,
@@ -250,6 +262,61 @@ export class StripeService {
           break;
       }
     });
+  }
+  private async handleCheckoutSessionExpired(
+    session: Stripe.Checkout.Session,
+    trx: Knex.Transaction
+  ): Promise<void> {
+    logger.log({
+      level: "info",
+      message: `[Stripe] Checkout session expired: ${session.id}`,
+    });
+    const userId = session.client_reference_id as string | undefined;
+    await this.releaseUserPendingReservations(userId, trx);
+  }
+  private async handleCheckoutSessionFailed(
+    session: Stripe.Checkout.Session,
+    trx: Knex.Transaction
+  ): Promise<void> {
+    logger.log({
+      level: "info",
+      message: `[Stripe] Checkout session async payment failed: ${session.id}`,
+    });
+    const userId = session.client_reference_id as string | undefined;
+    await this.releaseUserPendingReservations(userId, trx);
+  }
+  public async releaseUserPendingReservations(
+    userId: string | undefined,
+    trx?: Knex.Transaction
+  ): Promise<void> {
+    if (!userId) {return;}
+    const query = trx ?? this.knex;
+    try {
+      const pendingReservations = await query<IReservationDB>("reservations")
+        .select("product_id", "quantity")
+        .where("user_id", userId)
+        .andWhere("status", "pending");
+      if (pendingReservations.length === 0) {return;}
+      for (const { product_id, quantity } of pendingReservations) {
+        await query<IProductDB>("products")
+          .where("_id", product_id)
+          .update({
+            stock: query.raw("stock + ?", [quantity]),
+            reserved: query.raw("reserved - ?", [quantity]),
+          });
+      }
+      await query<IReservationDB>("reservations")
+        .where("user_id", userId)
+        .andWhere("status", "pending")
+        .update({ status: "cancelled" });
+      logger.log({
+        level: "info",
+        message: `[Stripe] Released ${pendingReservations.length} pending reservations for user ${userId}`,
+      });
+    } catch (error) {
+      logger.error("[Stripe] Failed to release user reservations:", error);
+      throw error;
+    }
   }
   private async handleCheckoutSessionCompleted(
     session: Stripe.Checkout.Session,
@@ -311,7 +378,7 @@ export class StripeService {
       );
       // Update inventory and clear cart
       await this.updateInventory(orderItems, user, trx);
-      // await this.cartService.clearCart(user._id.toString(), transaction);
+      await this.userCartService.clearCart(user._id.toString(), trx);
 
       // Send order confirmation
       // await this.sendOrderConfirmation(user, order, transaction);

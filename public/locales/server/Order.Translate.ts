@@ -103,6 +103,7 @@ export const OrderTranslate = {
         success: "Order deleted successfully",
         error: "Error deleting order",
       },
+      releaseReservationsSuccess: "Inventory reservations released successfully",
     },
     errors: {
       noDocumentsFound: "No documents found",
@@ -213,6 +214,7 @@ export const OrderTranslate = {
         success: "Замовлення успішно видалено",
         error: "Помилка видалення замовлення",
       },
+      releaseReservationsSuccess: "Резерви інвентарю успішно звільнено",
     },
     errors: {
       noDocumentsFound: "Документи не знайдено",

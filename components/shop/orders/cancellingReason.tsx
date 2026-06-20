@@ -1,15 +1,45 @@
 'use client';
 
-import {type ChangeEvent, type FormEvent, useState} from 'react';
+import { gql, useMutation } from '@apollo/client';
+import {type ChangeEvent, type FormEvent, useEffect, useState} from 'react';
 
 import type {Event} from '@/app/lib/types/products.types';
+import client from '@/app/lib/utilities/apollo-client';
 import {lang} from '@/app/lib/utilities/lang';
+import { useCartStore } from '@/components/providers/store/cart/cart.store';
+import { GET_CART } from '@/components/providers/UserSessionSync';
 import {accountOrdersTranslate} from '@/public/locales/client/(auth)/account/ordersTranslate';
+
+const RELEASE_RESERVATIONS_MUTATION = gql`
+  mutation ReleasePendingReservations {
+    releasePendingReservations {
+      message
+    }
+  }
+`;
 
 const OrderCancellation = () => {
   const [reason, setReason] = useState('');
   const [feedback, setFeedback] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [releaseReservations] = useMutation(RELEASE_RESERVATIONS_MUTATION);
+
+  useEffect(() => {
+    const releaseAndRefresh = async () => {
+      try {
+        await releaseReservations();
+        const { data } = await client.query<{
+          getMyCart: { products: any[] };
+        }>({
+          query: GET_CART,
+          fetchPolicy: 'network-only',
+        });
+        useCartStore.setState({ cartItems: data.getMyCart.products });
+      } catch (_e) {
+      }
+    };
+    void releaseAndRefresh();
+  }, [releaseReservations]);
 
   const handleReasonChange = (e: Event) => { setReason(e.target.value); };
   const handleFeedbackChange = (e: ChangeEvent<HTMLTextAreaElement>) => { setFeedback(e.target.value); };

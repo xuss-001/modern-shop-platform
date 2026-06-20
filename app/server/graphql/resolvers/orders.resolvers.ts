@@ -241,5 +241,15 @@ export const ordersResolvers = {
       );
       return session;
     },
+    releasePendingReservations: async (
+      _parent: unknown,
+      _args: unknown,
+      { req }: Context
+    ) => {
+      await AuthMiddleware.requireAuth([])(req);
+      const user_id = String(req.user?._id);
+      await stripeService.releaseUserPendingReservations(user_id);
+      return { message: OrderTranslate[lang].functions.releaseReservationsSuccess };
+    },
   },
 };

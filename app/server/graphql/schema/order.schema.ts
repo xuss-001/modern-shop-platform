@@ -172,5 +172,6 @@ export const ordersTypeDefs = /* GraphQL */ `
     createCheckoutSession(
       input: CheckoutSessionInput!
     ): CheckoutSessionResponse!
+    releasePendingReservations: responseWithMessage!
   }
 `;

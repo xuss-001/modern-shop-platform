@@ -1,10 +1,14 @@
 import Link from "next/link";
+import { useEffect } from "react";
 import { FaHome, FaTruck } from "react-icons/fa";
 
 import type { OrderType } from "@/app/lib/types/orders.db.types";
+import client from "@/app/lib/utilities/apollo-client";
 import { formatCurrency } from "@/app/lib/utilities/formatCurrency";
 import { formatDateTime } from "@/app/lib/utilities/formatDate";
 import { lang } from "@/app/lib/utilities/lang";
+import { useCartStore } from "@/components/providers/store/cart/cart.store";
+import { GET_CART } from "@/components/providers/UserSessionSync";
 import { accountOrdersTranslate } from "@/public/locales/client/(auth)/account/ordersTranslate";
 // Sub-components
 const OrderSummary = ({
@@ -145,6 +149,22 @@ const ActionButtons = ({
 );
 const OrderCompleted = ({ order }: { order: OrderType }) => {
   const t = accountOrdersTranslate[lang].orderCompleted;
+
+  useEffect(() => {
+    const refreshCart = async () => {
+      try {
+        const { data } = await client.query<{
+          getMyCart: { products: any[] };
+        }>({
+          query: GET_CART,
+          fetchPolicy: "network-only",
+        });
+        useCartStore.setState({ cartItems: data.getMyCart.products });
+      } catch (_e) {
+      }
+    };
+    void refreshCart();
+  }, []);
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100 p-4">
