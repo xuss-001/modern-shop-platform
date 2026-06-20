@@ -332,6 +332,39 @@ export class StripeService {
     if (!userId) {return;}
     const query = trx ?? this.knex;
     try {
+      const pendingSessions = await query("stripe_sessions")
+        .select("session_id", "idempotency_key")
+        .where("user_id", userId)
+        .andWhere("status", "pending");
+
+      for (const session of pendingSessions) {
+        try {
+          await stripe.checkout.sessions.expire(session.session_id);
+          logger.log({
+            level: "info",
+            message: `[Stripe] Expired session ${session.session_id} for user ${userId} during reservation release`,
+          });
+        } catch (expireError: any) {
+          if (expireError?.statusCode !== 404) {
+            logger.error(
+              `[Stripe] Failed to expire session ${session.session_id}:`,
+              expireError
+            );
+          }
+        }
+        try {
+          await redis.del(session.idempotency_key);
+        } catch (_cacheError) {
+        }
+      }
+
+      if (pendingSessions.length > 0) {
+        await query("stripe_sessions")
+          .where("user_id", userId)
+          .andWhere("status", "pending")
+          .update({ status: "cancelled" });
+      }
+
       const pendingReservations = await query<IReservationDB>("reservations")
         .select("product_id", "quantity")
         .where("user_id", userId)
@@ -918,16 +951,34 @@ export class StripeService {
     idempotencyKey: string
   ): Promise<{ sessionId: string; url: string } | null> {
     const cachedSession = await redis.get<any>(idempotencyKey);
-    if (cachedSession) {
-      // Handle both string and object cases
-      if (typeof cachedSession === "string") {
-        return JSON.parse(cachedSession) as {
-          sessionId: string;
-          url: string;
-        };
-      }
-      return cachedSession as { sessionId: string; url: string };
+    if (!cachedSession) {
+      return null;
     }
+
+    let parsed: { sessionId: string; url: string };
+    if (typeof cachedSession === "string") {
+      parsed = JSON.parse(cachedSession) as { sessionId: string; url: string };
+    } else {
+      parsed = cachedSession as { sessionId: string; url: string };
+    }
+
+    try {
+      const session = await stripe.checkout.sessions.retrieve(parsed.sessionId);
+      if (session.status === "open") {
+        return parsed;
+      }
+    } catch (error) {
+      logger.error(
+        `[Stripe] Failed to validate cached session ${parsed.sessionId}:`,
+        error
+      );
+    }
+
+    await redis.del(idempotencyKey);
+    logger.log({
+      level: "info",
+      message: `[Stripe] Invalidated stale cached session ${parsed.sessionId}`,
+    });
     return null;
   }
   async cacheSession(idempotencyKey: string, session: Stripe.Checkout.Session) {
